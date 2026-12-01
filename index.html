@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta property="og:title" content="沙田社區資源導航地圖" />
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://ly3350338720-dot.github.io/wys-project-final/" />
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/L.Control.Locate.min.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet-search.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <link rel="stylesheet" href="css/leaflet-measure.css">
+        <link rel="stylesheet" href="./custom_code/custom.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        /* 營業時段篩選器控制面板（純白底色＋放大版） */
+        .open-filter-box {
+            background: #ffffff !important;
+            background-color: #ffffff !important;
+            padding: 12px 16px !important;
+            border-radius: 12px !important;
+            border: 1px solid #dddddd !important;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.18) !important;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-size: 15px !important;
+            color: #111111 !important;
+            min-width: 220px;
+            max-width: 280px;
+            z-index: 1000;
+        }
+        .open-filter-box label {
+            font-weight: bold;
+            font-size: 15px !important;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            margin-bottom: 0;
+        }
+        .open-filter-box input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+        }
+        .open-filter-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        .open-filter-controls select,
+        .open-filter-controls input[type="time"] {
+            padding: 6px 8px;
+            border: 1px solid #cccccc;
+            border-radius: 8px;
+            font-size: 14px;
+            background: #ffffff;
+        }
+        .open-filter-btn {
+            padding: 6px 12px;
+            border: none;
+            border-radius: 8px;
+            background: #2e7d32;
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .open-filter-status {
+            margin-top: 8px;
+            font-size: 13px;
+            color: #2e7d32;
+            font-weight: bold;
+        }
+        </style>
+        <title>沙田社區資源導航地圖</title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/L.Control.Locate.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="js/leaflet-measure.js"></script>
+        <script src="js/leaflet-search.js"></script>
+        <script src="data/_1.js"></script>
+        <script>
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        }).fitBounds([[22.36063175344731,114.13409671083024],[22.432887056948463,114.2662893658843]]);
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    var img = popup._contentNode.querySelector('td img');
+                    if (img) {
+                        // If already loaded (cache), update immediately
+                        if (img.complete && img.naturalHeight > 0) {
+                            popup.update();
+                        } else {
+                            img.addEventListener('load', function() {
+                                popup.update();
+                            });
+                            img.addEventListener('error', function() {
+                                popup.update();
+                            });
+                        }
+                    }
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        L.control.locate({locateOptions: {maxZoom: 19}}).addTo(map);
+        var measureControl = new L.Control.Measure({
+            position: 'topleft',
+            primaryLengthUnit: 'meters',
+            secondaryLengthUnit: 'kilometers',
+            primaryAreaUnit: 'sqmeters',
+            secondaryAreaUnit: 'hectares'
+        });
+        measureControl.addTo(map);
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].innerHTML = '';
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].className += ' fas fa-ruler';
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+        }
+        map.createPane('pane_GOOGLEMAPS_0');
+        map.getPane('pane_GOOGLEMAPS_0').style.zIndex = 400;
+        var layer_GOOGLEMAPS_0 = L.tileLayer('https://mt1.google.com/vt/lyrs=r&x={x}&y={y}&z={z}', {
+            pane: 'pane_GOOGLEMAPS_0',
+            opacity: 1.0,
+            attribution: '',
+            minZoom: 1,
+            maxZoom: 28,
+            minNativeZoom: 0,
+            maxNativeZoom: 20
+        });
+        layer_GOOGLEMAPS_0;
+        map.addLayer(layer_GOOGLEMAPS_0);
+        function pop__1(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2" style="font-size:16px; font-weight:bold; color:#111111; line-height:1.4; border-bottom:none; padding-bottom:2px;">' + (feature.properties['name_zh'] !== null ? autolinker.link(String(feature.properties['name_zh']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2" style="font-size:12px; color:#666666; line-height:1.4; padding-top:0;">' + (feature.properties['name_en'] !== null ? autolinker.link(String(feature.properties['name_en']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2" style="font-size:14px; color:#222222; line-height:1.5; border-bottom:none; padding-bottom:2px;">' + (feature.properties['address_zh'] !== null ? autolinker.link(String(feature.properties['address_zh']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2" style="font-size:12px; color:#666666; line-height:1.4; padding-top:0;">' + (feature.properties['address_en'] !== null ? autolinker.link(String(feature.properties['address_en']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['gmap_link'] !== null ? '<a href="' + String(feature.properties['gmap_link']).replace(/"/g, '&quot;') + '" target="_blank" rel="noopener noreferrer" style="color:#0078A8 !important; font-weight:bold; text-decoration:underline;">📍 點擊開啟 Google Maps 導航</a>' : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td class="visible-with-data" id="電話" colspan="2"><strong>電話</strong><br />' + (feature.properties['電話'] !== null ? autolinker.link(String(feature.properties['電話']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2"><strong>服務類型</strong><div style="margin-top:6px;">' + (feature.properties['服務類型'] !== null ? autolinker.link(String(feature.properties['服務類型']).replace(/'/g, '\'').toLocaleString()).split('\n').map(function(line) { return '<div style="margin-bottom:10px; line-height:1.5;">' + line + '</div>'; }).join('') : '') + '</div></td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2"><strong>開放時間</strong><div style="margin-top:6px;">' + (feature.properties['開放時間'] !== null ? autolinker.link(String(feature.properties['開放時間']).replace(/'/g, '\'').toLocaleString()).split('\n').map(function(line) { return '<div style="margin-bottom:6px; line-height:1.5;">' + line + '</div>'; }).join('') : '') + '</div></td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2"><strong>更多資訊</strong><br />' + (feature.properties['更多資訊'] !== null ? autolinker.link(String(feature.properties['更多資訊']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Photo'] !== null ? '<img src="images/' + String(feature.properties['Photo']).replace(/[\\/:]/g, '_').trim().replace(/'/g, '\'').replace(/"/g, '&quot;') + '">' : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style__1_0() {
+            return {
+                pane: 'pane__1',
+                radius: 8.0,
+                opacity: 1,
+                color: 'rgba(61,128,53,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(84,176,74,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane__1');
+        map.getPane('pane__1').style.zIndex = 401;
+        map.getPane('pane__1').style['mix-blend-mode'] = 'normal';
+        var layer__1 = new L.geoJson(json__1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json__1',
+            layerName: 'layer__1',
+            pane: 'pane__1',
+            onEachFeature: pop__1,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style__1_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer__1);
+        map.addLayer(layer__1);
+        const url = {"Nominatim OSM": "https://nominatim.openstreetmap.org/search?format=geojson&addressdetails=1&",
+        "France BAN": "https://api-adresse.data.gouv.fr/search/?"}
+        var photonControl = L.control.photon({
+            url: url["Nominatim OSM"],
+            feedbackLabel: '',
+            position: 'topleft',
+            includePosition: true,
+            initial: true,
+            // resultsHandler: myHandler,
+        }).addTo(map);
+        photonControl._container.childNodes[0].style.borderRadius="10px"
+        // Create a variable to store the geoJSON data
+        var x = null;
+        // Create a variable to store the marker
+        var marker = null;
+        // Add an event listener to the Photon control to create a marker from the returned geoJSON data
+        var z = null;
+        photonControl.on('selected', function(e) {
+            console.log(photonControl.search.resultsContainer);
+            if (x != null) {
+                map.removeLayer(obj3.marker);
+                map.removeLayer(x);
+            }
+            obj2.gcd = e.choice;
+            x = L.geoJSON(obj2.gcd).addTo(map);
+            var label = typeof obj2.gcd.properties.label === 'undefined' ? obj2.gcd.properties.display_name : obj2.gcd.properties.label;
+            obj3.marker = L.marker(x.getLayers()[0].getLatLng()).bindPopup(label).addTo(map);
+            map.setView(x.getLayers()[0].getLatLng(), 17);
+            z = typeof e.choice.properties.label === 'undefined'? e.choice.properties.display_name : e.choice.properties.label;
+            console.log(e);
+            e.target.input.value = z;
+        });
+        var search = document.getElementsByClassName("leaflet-photon leaflet-control")[0];
+        search.classList.add("leaflet-control-search")
+        search.style.display = "flex";
+        search.style.backgroundColor="rgba(255,255,255,0.5)" 
+
+        // Create the new button element
+        var button = document.createElement("div");
+        button.id = "gcd-button-control";
+        button.className = "gcd-gl-btn fa fa-search search-button";
+
+        // Insert the button at the beginning of the search control
+        search.insertBefore(button, search.firstChild);
+        last = search.lastChild;
+        last.style.display = "none";
+        button.addEventListener("click", function (e) {
+            if (last.style.display === "none") {
+                last.style.display = "block";
+            } else {
+                last.style.display = "none";
+            }
+        });
+        setBounds();
+        var searchControl = new L.Control.Search({
+            layer: layer__1,
+            initial: false,
+            hideMarkerOnCollapse: true,
+            propertyName: 'name_zh',
+            textPlaceholder: '輸入機構名稱...',
+            firstTipSubmit: true,
+            delayType: 300,
+            minLength: 1
+        });
+        map.addControl(searchControl);
+
+        // 修正手機端中文輸入法組字與虛擬鍵盤搜尋觸發
+        var searchInput = document.querySelector('.leaflet-control-search .search-input');
+        if (searchInput) {
+            searchInput.addEventListener('compositionend', function() {
+                searchInput.dispatchEvent(new Event('keyup'));
+            });
+        }
+        if (typeof url === 'undefined') {
+            document.getElementsByClassName('search-button')[0].className += ' fa fa-binoculars';
+        } else {
+            document.getElementsByClassName('search-button')[1].className += ' fa fa-binoculars';
+        }
+
+        // ================= 營業時段即時篩選功能 =================
+        (function() {
+            var dayNames = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+            var dayCharMap = { '日': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6 };
+
+            // 判斷某機構在指定星期 (0-6) 與分鐘數 (0-1439) 是否營業
+            function isCenterOpen(hoursStr, targetDay, targetMins) {
+                if (!hoursStr) return false;
+                if (hoursStr.indexOf('24 小時') !== -1 || hoursStr.indexOf('24小時') !== -1) return true;
+
+                // 只取一般開放時段（排除【暑期】區塊干擾平時判斷）
+                var normalPart = hoursStr.split('【暑期')[0];
+                var lines = normalPart.split('\n');
+
+                for (var i = 0; i < lines.length; i++) {
+                    var line = lines[i].trim();
+                    if (!line || line.indexOf('：') === -1) continue;
+
+                    var parts = line.split('：');
+                    var dayPart = parts[0];
+                    var timePart = parts.slice(1).join('：');
+
+                    // 解析該行適用哪些星期
+                    var matchedDays = [];
+                    if (dayPart.indexOf('全週') !== -1) {
+                        matchedDays = [0, 1, 2, 3, 4, 5, 6];
+                    } else if (dayPart.indexOf('公眾假期') !== -1 && dayPart.indexOf('星期日') === -1) {
+                        continue;
+                    } else {
+                        // 處理「星期一至五」、「星期二至四」等區間
+                        var rangeMatch = dayPart.match(/星期([一二三四五六日])至([一二三四五六日])/);
+                        if (rangeMatch) {
+                            var startD = dayCharMap[rangeMatch[1]];
+                            var endD = dayCharMap[rangeMatch[2]];
+                            var d = startD;
+                            while (true) {
+                                matchedDays.push(d);
+                                if (d === endD) break;
+                                d = (d + 1) % 7;
+                            }
+                        }
+                        // 處理單獨列出的「星期一、六」、「星期三、五」
+                        var singleMatches = dayPart.match(/[一二三四五六日]/g);
+                        if (singleMatches && !rangeMatch) {
+                            singleMatches.forEach(function(ch) {
+                                if (matchedDays.indexOf(dayCharMap[ch]) === -1) {
+                                    matchedDays.push(dayCharMap[ch]);
+                                }
+                            });
+                        } else if (rangeMatch) {
+                            // 若同時有「星期一至三、五」
+                            var extraPart = dayPart.replace(/星期[一二三四五六日至]+/, '');
+                            var extraMatches = extraPart.match(/[一二三四五六日]/g);
+                            if (extraMatches) {
+                                extraMatches.forEach(function(ch) {
+                                    if (matchedDays.indexOf(dayCharMap[ch]) === -1) {
+                                        matchedDays.push(dayCharMap[ch]);
+                                    }
+                                });
+                            }
+                        }
+                    }
+
+                    if (matchedDays.indexOf(targetDay) === -1) continue;
+                    if (timePart.indexOf('休息') !== -1 || timePart.indexOf('暫停開放') !== -1) return false;
+
+                    // 解析時間區間 HH:MM – HH:MM（支援跨夜如 10:00 – 翌日 06:00）
+                    var timeRanges = timePart.match(/(\d{1,2}):(\d{2})\s*[–\-]\s*(?:翌日\s*)?(\d{1,2}):(\d{2})/g);
+                    if (timeRanges) {
+                        for (var j = 0; j < timeRanges.length; j++) {
+                            var m = timeRanges[j].match(/(\d{1,2}):(\d{2})\s*[–\-]\s*(翌日\s*)?(\d{1,2}):(\d{2})/);
+                            if (m) {
+                                var startMins = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+                                var endMins = parseInt(m[4], 10) * 60 + parseInt(m[5], 10);
+                                var isNextDay = !!m[3] || endMins < startMins;
+                                if (!isNextDay) {
+                                    if (targetMins >= startMins && targetMins < endMins) return true;
+                                } else {
+                                    if (targetMins >= startMins || targetMins < endMins) return true;
+                                }
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+
+            // 建立地圖右上角控制面板
+            var OpenFilterControl = L.Control.extend({
+                options: { position: 'topright' },
+                onAdd: function() {
+                    var div = L.DomUtil.create('div', 'open-filter-box leaflet-bar');
+                    L.DomEvent.disableClickPropagation(div);
+                    L.DomEvent.disableScrollPropagation(div);
+
+                    div.innerHTML =
+                        '<label><input type="checkbox" id="toggleOpenFilter"> 🕒 僅突顯營業中機構</label>' +
+                        '<div id="openFilterBody" style="display:none;">' +
+                            '<div class="open-filter-controls">' +
+                                '<select id="filterDaySelect">' +
+                                    '<option value="1">星期一</option>' +
+                                    '<option value="2">星期二</option>' +
+                                    '<option value="3">星期三</option>' +
+                                    '<option value="4">星期四</option>' +
+                                    '<option value="5">星期五</option>' +
+                                    '<option value="6">星期六</option>' +
+                                    '<option value="0">星期日</option>' +
+                                '</select>' +
+                                '<input type="time" id="filterTimeInput">' +
+                                '<button type="button" class="open-filter-btn" id="resetNowBtn">現在</button>' +
+                            '</div>' +
+                            '<div class="open-filter-status" id="openFilterStatus"></div>' +
+                        '</div>';
+                    return div;
+                }
+            });
+            map.addControl(new OpenFilterControl());
+
+            var toggleCb = document.getElementById('toggleOpenFilter');
+            var filterBody = document.getElementById('openFilterBody');
+            var daySelect = document.getElementById('filterDaySelect');
+            var timeInput = document.getElementById('filterTimeInput');
+            var resetBtn = document.getElementById('resetNowBtn');
+            var statusDiv = document.getElementById('openFilterStatus');
+
+            function setToNow() {
+                var now = new Date();
+                daySelect.value = String(now.getDay());
+                var hh = String(now.getHours()).padStart(2, '0');
+                var mm = String(now.getMinutes()).padStart(2, '0');
+                timeInput.value = hh + ':' + mm;
+            }
+
+            function applyFilter() {
+                var active = toggleCb.checked;
+                filterBody.style.display = active ? 'block' : 'none';
+
+                var targetDay = parseInt(daySelect.value, 10);
+                var tParts = (timeInput.value || '12:00').split(':');
+                var targetMins = parseInt(tParts[0], 10) * 60 + parseInt(tParts[1], 10);
+
+                var openCount = 0;
+                var totalCount = 0;
+
+                layer__1.eachLayer(function(layer) {
+                    totalCount++;
+                    if (!active) {
+                        layer.setStyle({
+                            opacity: 1,
+                            fillOpacity: 1,
+                            fillColor: 'rgba(84,176,74,1.0)',
+                            color: 'rgba(61,128,53,1.0)'
+                        });
+                        return;
+                    }
+                    var open = isCenterOpen(layer.feature.properties['開放時間'], targetDay, targetMins);
+                    if (open) {
+                        openCount++;
+                        layer.setStyle({
+                            opacity: 1,
+                            fillOpacity: 1,
+                            fillColor: 'rgba(84,176,74,1.0)',
+                            color: 'rgba(61,128,53,1.0)'
+                        });
+                        layer.bringToFront();
+                    } else {
+                        layer.setStyle({
+                            opacity: 0.25,
+                            fillOpacity: 0.2,
+                            fillColor: '#999999',
+                            color: '#777777'
+                        });
+                    }
+                });
+
+                if (active) {
+                    statusDiv.textContent = dayNames[targetDay] + ' ' + timeInput.value + '：共 ' + openCount + ' / ' + totalCount + ' 間營業中';
+                }
+            }
+
+            setToNow();
+            toggleCb.addEventListener('change', applyFilter);
+            daySelect.addEventListener('change', applyFilter);
+            timeInput.addEventListener('change', applyFilter);
+            resetBtn.addEventListener('click', function() {
+                setToNow();
+                applyFilter();
+            });
+        })();
+        </script>        
+        <script src="./custom_code/custom.js"></script>
+    </body>
+</html>
